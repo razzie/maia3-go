@@ -15,6 +15,7 @@ import (
 
 	maia3 "maia3-go"
 	"maia3-go/internal/httpapi"
+	"maia3-go/internal/uci"
 )
 
 func main() {
@@ -26,7 +27,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: maia3 <download|infer|serve> [flags]")
+		return fmt.Errorf("usage: maia3 <download|infer|serve|uci> [flags]")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -46,7 +47,7 @@ func run(args []string) error {
 			fmt.Println(filename)
 		}
 		return err
-	case "infer", "serve":
+	case "infer", "serve", "uci":
 		filename := fs.String("model", "models/maia3-5m.pt", "local Maia3 float32 .pt checkpoint")
 		var fen, address *string
 		var self, opponent *int
@@ -54,7 +55,7 @@ func run(args []string) error {
 			fen = fs.String("fen", maia3.StartFEN, "six-field FEN")
 			self = fs.Int("elo-self", 1500, "rating of the side to move")
 			opponent = fs.Int("elo-opponent", 1500, "opponent rating")
-		} else {
+		} else if args[0] == "serve" {
 			address = fs.String("addr", ":8080", "HTTP listen address")
 		}
 		if err := fs.Parse(args[1:]); err != nil {
@@ -67,6 +68,9 @@ func run(args []string) error {
 		model, err := maia3.Load(*filename)
 		if err != nil {
 			return err
+		}
+		if args[0] == "uci" {
+			return uci.Run(ctx, os.Stdin, os.Stdout, model)
 		}
 		if args[0] == "infer" {
 			result, err := model.Predict(*fen, *self, *opponent)
@@ -92,6 +96,6 @@ func run(args []string) error {
 		}
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q; use download, infer, or serve", args[0])
+		return fmt.Errorf("unknown command %q; use download, infer, serve, or uci", args[0])
 	}
 }

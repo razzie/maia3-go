@@ -4,7 +4,7 @@ Native CPU inference for Maia-3 (Chessformer), in a standalone Go module. No
 Python, PyTorch installation, ONNX Runtime, CGO, or C/C++ inference library is
 needed. Original float32 `.pt` checkpoints are read directly as data.
 
-Includes a reusable library, HTTP API, CLI, playable terminal example, and a
+Includes a reusable library, HTTP API, UCI engine, CLI, playable terminal example, and a
 small Docker image. Supports the released **5M**, **23M**, **79M**, and **3M
 ablation** architectures; start with 5M for CPU use.
 
@@ -61,6 +61,7 @@ CGO_ENABLED=0 go build -buildvcs=false -o maia3 ./cmd/maia3
 ./maia3 infer -elo-self 600 -elo-opponent 800
 ./maia3 infer -fen 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
 ./maia3 serve -addr 127.0.0.1:8081
+./maia3 uci -model models/maia3-5m.pt
 
 go run -buildvcs=false ./examples/play -bot-elo 600 -human-elo 800
 ```
@@ -162,6 +163,40 @@ The rating pool, time control, and sampling policy affect actual strength.
 Temperature/top-k/top-p settings are experimental controls, not certified
 600–800 Elo presets. No extra model download is needed to change these inputs.
 
+## UCI chess GUIs
+
+Build and download a checkpoint using the commands above, then configure your
+chess GUI to launch the `maia3` binary with arguments
+`uci -model /absolute/path/to/models/maia3-5m.pt`. The model path is local; this
+command does not download checkpoints. Protocol output goes to stdout and
+startup logs go to stderr.
+
+The engine advertises `EloSelf` and `EloOpponent` options (integers from 0 to
+5000, both defaulting to 1500). `EloSelf` always refers to Maia's side, regardless
+of color. For example, a GUI sends:
+
+```text
+uci
+setoption name EloSelf value 600
+setoption name EloOpponent value 800
+isready
+position startpos moves e2e4
+go wtime 60000 btime 60000
+```
+
+Each `go` samples one legal move from the native policy and emits `bestmove`.
+`position startpos` and six-field `position fen` support optional UCI move lists;
+the most recent eight positions become model history. `ucinewgame` resets that
+history. Checkmate and stalemate return `bestmove 0000`.
+
+This is policy inference without tree search: clock, depth, node, and mate limits
+do not change the evaluation, and no centipawn scores are reported. `searchmoves`
+restricts sampling. `go infinite` holds its result until `stop`; `go ponder`
+holds it until `ponderhit` or `stop`. `isready` and `quit` remain responsive during
+inference. `stop` releases a finished result immediately, or waits for the current
+forward pass, which cannot be interrupted. Rating inputs describe human move
+conditioning, not measured engine strength.
+
 ## Verification
 
 Run checks from this subdirectory; parent-module `go test ./...` does not traverse
@@ -182,7 +217,7 @@ MAIA3_TEST_MODELS_DIR="$PWD/models" CGO_ENABLED=0 go test ./... -v -count=1
 
 The regular suite checks matrix operations and normalization, all 408 reference
 encodings and legal masks, promotion indexing, invalid inputs, sampling,
-checkpoint decoding, download integrity, and HTTP behavior. Real-checkpoint
+checkpoint decoding, download integrity, HTTP behavior, and UCI sessions. Real-checkpoint
 tests skip unless `MAIA3_TEST_MODELS_DIR` is set.
 
 On linux/amd64, the original 5M checkpoint passed 408 independent reference cases:
@@ -215,6 +250,6 @@ maintains legal chess positions. Shapes, storage sizes, and finite weights are
 validated. Legacy `smolgen` tensor names are normalized to `gab` as upstream does.
 
 This implements CPU position inference and move sampling. GPU execution,
-training, quantized checkpoints, searched evaluations, and UCI protocol support
+training, quantized checkpoints, and searched evaluations
 are outside this version. Use trusted local model files. Downloads come from
 pinned revisions of the [official model repositories](https://huggingface.co/UofTCSSLab).
