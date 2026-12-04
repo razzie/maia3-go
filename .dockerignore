@@ -1,0 +1,7 @@
+.git
+.agents
+.codex
+.aws
+models
+maia3
+*.test
